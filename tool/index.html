@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多张订单表合并去重｜免费工具原型</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:#f6f7f9;color:#1a1a1a;line-height:1.6}
+  .wrap{max-width:860px;margin:0 auto;padding:24px 16px 56px}
+  .tag{display:inline-block;background:#e8f2ff;color:#1677ff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600}
+  .tag.green{background:#e9f7ee;color:#14804a}
+  h1{font-size:28px;line-height:1.3;margin:10px 0 8px}
+  h2{font-size:19px;margin:0 0 10px}
+  .sub{color:#555;margin:0}
+  .card{background:#fff;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+  .step{background:#f7faff;border:1px solid #e3efff;border-radius:10px;padding:12px;font-size:14px}
+  .step b{color:#1677ff}
+  .btn{display:inline-block;border:0;cursor:pointer;background:#1677ff;color:#fff;padding:12px 20px;border-radius:9px;font-size:16px;font-weight:600;margin:6px 8px 6px 0}
+  .btn.secondary{background:#fff;color:#1677ff;border:1px solid #1677ff}
+  .btn:disabled{background:#b9c9dd;cursor:not-allowed}
+  .note{color:#777;font-size:13px}
+  .error{display:none;background:#fff1f0;border:1px solid #ffc9c4;color:#a8071a;border-radius:10px;padding:12px 14px;margin-top:12px;white-space:pre-wrap}
+  .filelist{margin:10px 0 0;padding-left:20px;color:#444}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .stat{background:#f7faff;border-radius:10px;padding:14px;text-align:center}
+  .stat .num{font-size:26px;font-weight:800;color:#1677ff;line-height:1.2}
+  .stat .label{font-size:13px;color:#666}
+  .check{font-weight:700;color:#14804a}
+  .tablebox{overflow-x:auto;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+  th,td{border-bottom:1px solid #eee;padding:8px 6px;text-align:left;vertical-align:top}
+  th{background:#f7faff;color:#333}
+  .hidden{display:none}
+  code{background:#f0f2f5;border-radius:4px;padding:1px 5px}
+  @media(max-width:640px){.steps,.stats{grid-template-columns:1fr 1fr}.steps .step:last-child{grid-column:1/-1}h1{font-size:24px}.btn{width:100%;margin-right:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="tag">免费工具原型</span>
+  <span class="tag green">文件只在本机处理，不上传</span>
+  <h1>多张订单表合并去重</h1>
+  <p class="sub">把几张字段名不一样的订单表合成一张：重复订单删掉，问题行单独列出，最后给你一张核对单，金额对没对上看得清清楚楚。</p>
+
+  <div class="card">
+    <h2>怎么用</h2>
+    <div class="steps">
+      <div class="step"><b>1. 选文件</b><br>最多 5 个 Excel（.xlsx）文件</div>
+      <div class="step"><b>2. 点合并</b><br>在本机浏览器里处理，不上传服务器</div>
+      <div class="step"><b>3. 下载结果</b><br>清洗明细、异常清单、核对单在一个 Excel 里</div>
+    </div>
+    <p class="note">原型限制：合计最多 5000 行，只读每个文件的第一个工作表，表头要在第一行。能识别订单号、客户、产品、数量、金额、日期、状态，以及 order_id、buyer、item、qty、total、order_date 等常见英文表头。</p>
+    <input id="fileInput" type="file" accept=".xlsx" multiple class="hidden">
+    <button class="btn" id="pickBtn" type="button">选择 Excel 文件</button>
+    <button class="btn secondary" id="sampleBtn" type="button">用虚拟样例试一次</button>
+    <ul class="filelist" id="fileList"></ul>
+    <button class="btn hidden" id="runBtn" type="button">开始合并去重</button>
+    <div class="error" id="errorBox"></div>
+  </div>
+
+  <div class="card hidden" id="resultCard">
+    <h2>核对结果</h2>
+    <div class="stats" id="stats"></div>
+    <p id="checkLine"></p>
+    <button class="btn" id="downloadBtn" type="button">下载结果 Excel</button>
+    <p class="note">结果文件含 3 个工作表：清洗明细、异常清单、核对单。原始文件不会被修改。</p>
+
+    <h2 style="margin-top:24px">清洗明细预览</h2>
+    <div class="tablebox" id="cleanTable"></div>
+
+    <h2 style="margin-top:24px">异常清单预览</h2>
+    <div class="tablebox" id="anomalyTable"></div>
+  </div>
+
+  <div class="card">
+    <h2>工具处理不了的情况</h2>
+    <p class="sub">表头不在第一行、一个文件多个工作表、字段口径要人工判断、还要汇总看板——这类回到闲鱼或小红书找我人工处理，19.9 元起，先发脱敏样表免费评估。</p>
+  </div>
+</div>
+
+<script>
+/*CORE_START*/
+(function(){
+"use strict";
+const FIELD_ALIASES={
+  orderId:["订单号","订单编号","单号","order_id","orderid","order_no","orderno","id"],
+  customer:["客户","客户名","客户姓名","买家","buyer","customer","customer_name","name"],
+  product:["产品","商品","产品名","商品名","item","product","product_name","goods"],
+  qty:["数量","件数","qty","quantity","count","num"],
+  amount:["金额","总金额","订单金额","实付金额","total","amount","price_total","money"],
+  date:["日期","订单日期","下单日期","order_date","date","created_at"],
+  status:["状态","订单状态","status","state"]
+};
+const FIELD_LABELS={orderId:"订单号",customer:"客户",product:"产品",qty:"数量",amount:"金额",date:"日期",status:"状态"};
+const REQUIRED=["orderId","customer","product","qty","amount","date"];
+
+function normHeader(v){return String(v==null?"":v).trim().toLowerCase().replace(/[\s_-]+/g,"");}
+const ALIAS_MAP={};
+for(const field of Object.keys(FIELD_ALIASES)){
+  for(const alias of FIELD_ALIASES[field]) ALIAS_MAP[normHeader(alias)]=field;
+}
+function cellText(v){
+  if(v==null) return "";
+  if(typeof v==="number") return Number.isInteger(v)?String(v):String(v);
+  return String(v).trim();
+}
+function parseNumber(v){
+  if(v==null||v==="") return null;
+  if(typeof v==="number") return Number.isFinite(v)?v:null;
+  const s=String(v).trim().replace(/[¥￥,，\s]/g,"").replace(/元$/,"");
+  if(!s) return null;
+  const n=Number(s);
+  return Number.isFinite(n)?n:null;
+}
+function pad2(n){return String(n).padStart(2,"0");}
+function formatDate(y,m,d){
+  const dt=new Date(Date.UTC(y,m-1,d));
+  if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==m-1||dt.getUTCDate()!==d) return null;
+  return y+"-"+pad2(m)+"-"+pad2(d);
+}
+function parseDate(v){
+  if(v==null||v==="") return null;
+  if(typeof v==="number"){
+    if(v<20000||v>80000) return null;
+    const dt=new Date(Math.round((v-25569)*86400000));
+    return formatDate(dt.getUTCFullYear(),dt.getUTCMonth()+1,dt.getUTCDate());
+  }
+  const s=String(v).trim();
+  let m=s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if(m) return formatDate(+m[1],+m[2],+m[3]);
+  m=s.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日/);
+  if(m) return formatDate(+m[1],+m[2],+m[3]);
+  m=s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if(m) return formatDate(+m[1],+m[2],+m[3]);
+  return null;
+}
+function round2(n){return Math.round((n+Number.EPSILON)*100)/100;}
+
+function cleanSources(sources){
+  const clean=[],anomalies=[],duplicates=[];
+  const seen=new Map();
+  let inputRows=0,blankRows=0,inputParseableAmount=0;
+  for(const source of sources){
+    const rows=source.rows||[];
+    if(!rows.length) throw new Error(source.name+" 是空表，没有表头。");
+    const header=rows[0].map(normHeader);
+    const col={};
+    header.forEach((h,i)=>{const f=ALIAS_MAP[h];if(f&&col[f]==null)col[f]=i;});
+    const missing=REQUIRED.filter(f=>col[f]==null).map(f=>FIELD_LABELS[f]);
+    if(missing.length) throw new Error(source.name+" 缺少字段："+missing.join("、")+"。请确认表头在第一行。");
+    for(let r=1;r<rows.length;r++){
+      const raw=rows[r]||[];
+      inputRows++;
+      if(raw.every(v=>cellText(v)==="")){blankRows++;continue;}
+      const get=f=>col[f]==null?"":raw[col[f]];
+      const rec={
+        orderId:cellText(get("orderId")),
+        customer:cellText(get("customer")),
+        product:cellText(get("product")),
+        qty:parseNumber(get("qty")),
+        qtyRaw:cellText(get("qty")),
+        amount:parseNumber(get("amount")),
+        amountRaw:cellText(get("amount")),
+        date:parseDate(get("date")),
+        dateRaw:cellText(get("date")),
+        status:cellText(get("status")),
+        sourceFile:source.name,
+        sourceRow:r+1
+      };
+      if(rec.amount!=null) inputParseableAmount+=rec.amount;
+      const fingerprint=[rec.customer,rec.product,rec.qty,rec.amount,rec.date,rec.status].join("|");
+      if(rec.orderId&&seen.has(rec.orderId)){
+        const first=seen.get(rec.orderId);
+        if(first.fingerprint===fingerprint){
+          duplicates.push({...rec,reason:"重复订单，已删除（首次出现在 "+first.sourceFile+" 第 "+first.sourceRow+" 行）"});
+          continue;
+        }
+        anomalies.push({...rec,reason:"订单号重复但内容不一致，需人工确认（首次出现在 "+first.sourceFile+" 第 "+first.sourceRow+" 行）"});
+        continue;
+      }
+      if(rec.orderId) seen.set(rec.orderId,{fingerprint,sourceFile:rec.sourceFile,sourceRow:rec.sourceRow});
+      const reasons=[];
+      if(!rec.orderId) reasons.push("订单号缺失");
+      if(!rec.customer) reasons.push("客户缺失");
+      if(!rec.product) reasons.push("产品缺失");
+      if(rec.qty==null) reasons.push("数量不是数字（原值："+(rec.qtyRaw||"空")+"）");
+      else if(rec.qty<=0) reasons.push("数量小于或等于 0");
+      if(rec.amount==null) reasons.push("金额缺失或不是数字（原值："+(rec.amountRaw||"空")+"）");
+      else if(rec.amount<=0) reasons.push("金额小于或等于 0");
+      if(!rec.date) reasons.push("日期缺失或无法识别（原值："+(rec.dateRaw||"空")+"）");
+      if(reasons.length) anomalies.push({...rec,reason:reasons.join("；")});
+      else clean.push(rec);
+    }
+  }
+  const sumAmount=list=>round2(list.reduce((s,r)=>s+(r.amount||0),0));
+  const cleanAmount=sumAmount(clean);
+  const cleanQty=round2(clean.reduce((s,r)=>s+(r.qty||0),0));
+  const accountedAmount=round2(cleanAmount+sumAmount(anomalies)+sumAmount(duplicates));
+  const stats={
+    inputRows,blankRows,
+    cleanRows:clean.length,
+    anomalyRows:anomalies.length,
+    duplicateRows:duplicates.length,
+    cleanAmount,cleanQty,
+    inputParseableAmount:round2(inputParseableAmount),
+    accountedAmount,
+    amountDiff:round2(round2(inputParseableAmount)-accountedAmount),
+    rowsBalanced:inputRows===clean.length+anomalies.length+duplicates.length+blankRows
+  };
+  return {clean,anomalies,duplicates,stats};
+}
+
+/* ---------- XLSX 读取（浏览器本地解析，无第三方库） ---------- */
+function decodeXml(s){
+  return String(s).replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(+n)).replace(/&#x([0-9a-fA-F]+);/g,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&amp;/g,"&");
+}
+async function inflateRaw(bytes){
+  if(typeof DecompressionStream==="undefined") throw new Error("当前浏览器太旧，不支持本地解析 Excel，请换新版 Chrome / Edge 再试。");
+  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function unzipEntries(buffer){
+  const bytes=new Uint8Array(buffer);
+  const view=new DataView(buffer);
+  let eocd=-1;
+  for(let i=bytes.length-22;i>=Math.max(0,bytes.length-66000);i--){
+    if(view.getUint32(i,true)===0x06054b50){eocd=i;break;}
+  }
+  if(eocd<0) throw new Error("这不是有效的 .xlsx 文件。");
+  const count=view.getUint16(eocd+10,true);
+  let offset=view.getUint32(eocd+16,true);
+  const entries=new Map();
+  const decoder=new TextDecoder("utf-8");
+  for(let n=0;n<count;n++){
+    if(view.getUint32(offset,true)!==0x02014b50) break;
+    const method=view.getUint16(offset+10,true);
+    const compSize=view.getUint32(offset+20,true);
+    const nameLen=view.getUint16(offset+28,true);
+    const extraLen=view.getUint16(offset+30,true);
+    const commentLen=view.getUint16(offset+32,true);
+    const localOffset=view.getUint32(offset+42,true);
+    const name=decoder.decode(bytes.slice(offset+46,offset+46+nameLen));
+    const localNameLen=view.getUint16(localOffset+26,true);
+    const localExtraLen=view.getUint16(localOffset+28,true);
+    const dataStart=localOffset+30+localNameLen+localExtraLen;
+    const comp=bytes.slice(dataStart,dataStart+compSize);
+    let data;
+    if(method===0) data=comp;
+    else if(method===8) data=await inflateRaw(comp);
+    else throw new Error("Excel 文件压缩方式不受支持。");
+    entries.set(name,data);
+    offset+=46+nameLen+extraLen+commentLen;
+  }
+  return entries;
+}
+function xmlText(entries,name){
+  const data=entries.get(name);
+  return data?new TextDecoder("utf-8").decode(data):null;
+}
+function parseSharedStrings(xml){
+  if(!xml) return [];
+  const out=[];
+  const siRe=/<si>([\s\S]*?)<\/si>/g;
+  let m;
+  while((m=siRe.exec(xml))){
+    const parts=[];
+    const tRe=/<t[^>]*>([\s\S]*?)<\/t>/g;
+    let t;
+    while((t=tRe.exec(m[1]))) parts.push(decodeXml(t[1]));
+    out.push(parts.join(""));
+  }
+  return out;
+}
+function colIndex(ref){
+  const letters=String(ref).match(/^[A-Z]+/i);
+  if(!letters) return 0;
+  let n=0;
+  for(const ch of letters[0].toUpperCase()) n=n*26+(ch.charCodeAt(0)-64);
+  return n-1;
+}
+function parseSheet(xml,shared){
+  const rows=[];
+  const rowRe=/<row\b[^>]*>([\s\S]*?)<\/row>|<row\b[^>]*\/>/g;
+  let rm;
+  while((rm=rowRe.exec(xml))){
+    const inner=rm[1]||"";
+    const row=[];
+    const cellRe=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    let cm;
+    while((cm=cellRe.exec(inner))){
+      const attrs=cm[1]||"",body=cm[2]||"";
+      const ref=(attrs.match(/\br="([^"]+)"/)||[])[1]||"";
+      const type=(attrs.match(/\bt="([^"]+)"/)||[])[1]||"";
+      const idx=ref?colIndex(ref):row.length;
+      let value="";
+      if(type==="inlineStr"){
+        const parts=[];const tRe=/<t[^>]*>([\s\S]*?)<\/t>/g;let t;
+        while((t=tRe.exec(body))) parts.push(decodeXml(t[1]));
+        value=parts.join("");
+      }else{
+        const vm=body.match(/<v>([\s\S]*?)<\/v>/);
+        const raw=vm?decodeXml(vm[1]):"";
+        if(type==="s") value=shared[Number(raw)]!=null?shared[Number(raw)]:"";
+        else if(type==="str"||type==="e") value=raw;
+        else if(type==="b") value=raw==="1"?"TRUE":"FALSE";
+        else value=raw===""?"":Number(raw);
+      }
+      row[idx]=value;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+async function parseXlsx(buffer,fileName){
+  const entries=await unzipEntries(buffer);
+  const workbook=xmlText(entries,"xl/workbook.xml");
+  if(!workbook) throw new Error(fileName+" 里找不到工作簿内容，请确认是 .xlsx 文件。");
+  const rels=xmlText(entries,"xl/_rels/workbook.xml.rels")||"";
+  const relMap={};
+  const relRe=/<Relationship\b([^>]*)\/>/g;let rm;
+  while((rm=relRe.exec(rels))){
+    const id=(rm[1].match(/\bId="([^"]+)"/)||[])[1];
+    const target=(rm[1].match(/\bTarget="([^"]+)"/)||[])[1];
+    if(id&&target) relMap[id]=target;
+  }
+  const sheetMatch=workbook.match(/<sheet\b([^>]*)\/>/);
+  if(!sheetMatch) throw new Error(fileName+" 里没有工作表。");
+  const rid=(sheetMatch[1].match(/\br:id="([^"]+)"/)||[])[1];
+  let target=relMap[rid]||"worksheets/sheet1.xml";
+  target=target.replace(/^\//,"");
+  if(!target.startsWith("xl/")) target="xl/"+target.replace(/^\.\//,"");
+  const sheetXml=xmlText(entries,target);
+  if(!sheetXml) throw new Error(fileName+" 的第一个工作表读不出来。");
+  const shared=parseSharedStrings(xmlText(entries,"xl/sharedStrings.xml"));
+  return parseSheet(sheetXml,shared);
+}
+
+/* ---------- XLSX 导出（无压缩 zip + 内联字符串） ---------- */
+const CRC_TABLE=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(bytes){let c=0xFFFFFFFF;for(let i=0;i<bytes.length;i++)c=CRC_TABLE[(c^bytes[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+function zipStore(files){
+  const encoder=new TextEncoder();
+  const chunks=[],central=[];
+  let offset=0;
+  for(const file of files){
+    const nameBytes=encoder.encode(file.name);
+    const data=typeof file.data==="string"?encoder.encode(file.data):file.data;
+    const crc=crc32(data);
+    const local=new DataView(new ArrayBuffer(30));
+    local.setUint32(0,0x04034b50,true);local.setUint16(4,20,true);local.setUint16(6,0x0800,true);
+    local.setUint16(8,0,true);local.setUint16(10,0,true);local.setUint16(12,0x21,true);
+    local.setUint32(14,crc,true);local.setUint32(18,data.length,true);local.setUint32(22,data.length,true);
+    local.setUint16(26,nameBytes.length,true);local.setUint16(28,0,true);
+    chunks.push(new Uint8Array(local.buffer),nameBytes,data);
+    const cen=new DataView(new ArrayBuffer(46));
+    cen.setUint32(0,0x02014b50,true);cen.setUint16(4,20,true);cen.setUint16(6,20,true);cen.setUint16(8,0x0800,true);
+    cen.setUint16(10,0,true);cen.setUint16(12,0,true);cen.setUint16(14,0x21,true);
+    cen.setUint32(16,crc,true);cen.setUint32(20,data.length,true);cen.setUint32(24,data.length,true);
+    cen.setUint16(28,nameBytes.length,true);cen.setUint32(42,offset,true);
+    central.push(new Uint8Array(cen.buffer),nameBytes);
+    offset+=30+nameBytes.length+data.length;
+  }
+  const centralSize=central.reduce((s,c)=>s+c.length,0);
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);
+  end.setUint32(12,centralSize,true);end.setUint32(16,offset,true);
+  const all=[...chunks,...central,new Uint8Array(end.buffer)];
+  const total=all.reduce((s,c)=>s+c.length,0);
+  const out=new Uint8Array(total);let pos=0;
+  for(const c of all){out.set(c,pos);pos+=c.length;}
+  return out;
+}
+function escXml(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+function colName(i){let s="";i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;}
+function sheetXml(rows,widths){
+  const cols=widths.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join("");
+  const body=rows.map((row,r)=>{
+    const cells=row.map((v,c)=>{
+      if(v==null||v==="") return "";
+      const ref=colName(c)+(r+1);
+      const style=r===0?' s="1"':"";
+      if(typeof v==="number") return '<c r="'+ref+'"'+style+'><v>'+v+'</v></c>';
+      return '<c r="'+ref+'" t="inlineStr"'+style+'><is><t xml:space="preserve">'+escXml(v)+'</t></is></c>';
+    }).join("");
+    return '<row r="'+(r+1)+'">'+cells+'</row>';
+  }).join("");
+  const lastCol=colName(Math.max(0,(rows[0]||[]).length-1));
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
+    '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'+
+    '<cols>'+cols+'</cols><sheetData>'+body+'</sheetData>'+
+    '<autoFilter ref="A1:'+lastCol+Math.max(1,rows.length)+'"/></worksheet>';
+}
+function buildWorkbook(result){
+  const s=result.stats;
+  const cleanRows=[["订单号","客户","产品","数量","金额","日期","状态","来源文件","来源行号"],
+    ...result.clean.map(r=>[r.orderId,r.customer,r.product,r.qty,r.amount,r.date,r.status,r.sourceFile,r.sourceRow])];
+  const anomalyRows=[["订单号","客户","产品","数量","金额","日期","状态","异常原因","来源文件","来源行号"],
+    ...result.anomalies.map(r=>[r.orderId,r.customer,r.product,r.qty==null?r.qtyRaw:r.qty,r.amount==null?r.amountRaw:r.amount,r.date||r.dateRaw,r.status,r.reason,r.sourceFile,r.sourceRow]),
+    ...result.duplicates.map(r=>[r.orderId,r.customer,r.product,r.qty,r.amount,r.date,r.status,r.reason,r.sourceFile,r.sourceRow])];
+  const checkRows=[["核对项","数值","说明"],
+    ["输入数据行数",s.inputRows,"不含表头，含空行"],
+    ["清洗后行数",s.cleanRows,"可直接使用的正常订单"],
+    ["异常行数",s.anomalyRows,"见异常清单，需人工确认"],
+    ["重复删除行数",s.duplicateRows,"订单号与内容都相同，已删除"],
+    ["空行数",s.blankRows,"整行空白，已跳过"],
+    ["行数核对",s.rowsBalanced?"对上":"对不上","输入 = 清洗后 + 异常 + 重复删除 + 空行"],
+    ["正常订单总数量",s.cleanQty,""],
+    ["正常订单总金额",s.cleanAmount,""],
+    ["输入可解析金额合计",s.inputParseableAmount,"所有能识别为数字的金额之和"],
+    ["去向金额合计",s.accountedAmount,"正常 + 异常 + 重复删除中的可解析金额"],
+    ["金额差额",s.amountDiff,s.amountDiff===0?"对上":"需检查"]]; 
+  const sheets=[
+    {name:"清洗明细",rows:cleanRows,widths:[14,14,14,10,14,13,10,22,11]},
+    {name:"异常清单",rows:anomalyRows,widths:[14,14,14,10,14,13,10,46,22,11]},
+    {name:"核对单",rows:checkRows,widths:[22,16,52]}
+  ];
+  const workbook='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+
+    sheets.map((sh,i)=>'<sheet name="'+escXml(sh.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join("")+
+    '</sheets></workbook>';
+  const workbookRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join("")+
+    '<Relationship Id="rId'+(sheets.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+  const contentTypes='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
+    '<Default Extension="xml" ContentType="application/xml"/>'+
+    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+
+    sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("")+
+    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>';
+  const rootRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>';
+  const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
+    '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font></fonts>'+
+    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1677FF"/></patternFill></fill></fills>'+
+    '<borders count="1"><border/></borders>'+
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'+
+    '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'+
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'+
+    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  return zipStore([
+    {name:"[Content_Types].xml",data:contentTypes},
+    {name:"_rels/.rels",data:rootRels},
+    {name:"xl/workbook.xml",data:workbook},
+    {name:"xl/_rels/workbook.xml.rels",data:workbookRels},
+    {name:"xl/styles.xml",data:styles},
+    ...sheets.map((sh,i)=>({name:"xl/worksheets/sheet"+(i+1)+".xml",data:sheetXml(sh.rows,sh.widths)}))
+  ]);
+}
+
+const SAMPLE_SOURCES=[
+  {name:"虚拟订单表A.xlsx",rows:[
+    ["订单号","客户","产品","数量","金额","日期"],
+    ["A001"," 张三 ","苹果",2,"¥1,200.00","2026/12/01"],
+    ["A002","李四","香蕉",3,450,"2026-12-02"],
+    ["A003","王五","苹果",1,600,"2026.12.03"],
+    ["A004","赵六","橙子",5,"","2026-12-04"],
+    ["A005","钱七","香蕉",-1,-150,"2026-12-05"],
+    ["A002","李四","香蕉",3,450,"2026-12-02"],
+    ["A006","孙八","橙子",2,"300元","2026年12月6日"],
+    ["A007","周九","苹果",0,0,"2026-12-07"]
+  ]},
+  {name:"虚拟订单表B.xlsx",rows:[
+    ["order_id","buyer","item","qty","total","order_date"],
+    ["A003","王五","苹果",1,600,"2026-12-03"],
+    ["B001","吴十","香蕉",4,600,"2026/12/08"],
+    ["B002","郑一","橙子",3,"¥450.00","2026-12-09"],
+    ["B003","冯二","苹果",2,1200,"2026-12-10"],
+    ["B004","","香蕉",2,300,"2026-12-11"],
+    ["B005","陈三","橙子","abc",300,"2026-12-12"]
+  ]}
+];
+
+globalThis.ToolCore={cleanSources,parseXlsx,buildWorkbook,SAMPLE_SOURCES};
+})();
+/*CORE_END*/
+</script>
+<script>
+(function(){
+"use strict";
+const {cleanSources,parseXlsx,buildWorkbook,SAMPLE_SOURCES}=window.ToolCore;
+const fileInput=document.getElementById("fileInput");
+const fileList=document.getElementById("fileList");
+const runBtn=document.getElementById("runBtn");
+const errorBox=document.getElementById("errorBox");
+const resultCard=document.getElementById("resultCard");
+let selectedFiles=[];
+let lastResult=null;
+
+function showError(msg){
+  errorBox.textContent=msg;
+  errorBox.style.display=msg?"block":"none";
+}
+function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function renderTable(el,headers,rows){
+  if(!rows.length){el.innerHTML='<p class="note">没有记录。</p>';return;}
+  const shown=rows.slice(0,50);
+  el.innerHTML="<table><thead><tr>"+headers.map(h=>"<th>"+esc(h)+"</th>").join("")+"</tr></thead><tbody>"+
+    shown.map(r=>"<tr>"+r.map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>").join("")+
+    "</tbody></table>"+(rows.length>50?'<p class="note">只预览前 50 行，完整结果在下载的 Excel 里。</p>':"");
+}
+function renderResult(result){
+  lastResult=result;
+  const s=result.stats;
+  const stats=[
+    [s.inputRows,"输入行数"],[s.cleanRows,"清洗后"],[s.duplicateRows,"重复删除"],
+    [s.anomalyRows,"异常行"],[s.cleanAmount,"正常总金额（元）"],[s.cleanQty,"正常总数量"]
+  ];
+  document.getElementById("stats").innerHTML=stats.map(x=>'<div class="stat"><div class="num">'+esc(x[0])+'</div><div class="label">'+esc(x[1])+"</div></div>").join("");
+  document.getElementById("checkLine").innerHTML=
+    '行数核对：<span class="check">'+(s.rowsBalanced?"对上":"对不上")+"</span>（输入 "+s.inputRows+" = 清洗后 "+s.cleanRows+" + 异常 "+s.anomalyRows+" + 重复删除 "+s.duplicateRows+" + 空行 "+s.blankRows+"）<br>"+
+    '金额核对：<span class="check">'+(s.amountDiff===0?"对上":"差 "+s.amountDiff+" 元")+"</span>（输入可解析金额 "+s.inputParseableAmount+" 元，去向合计 "+s.accountedAmount+" 元）";
+  renderTable(document.getElementById("cleanTable"),
+    ["订单号","客户","产品","数量","金额","日期","状态","来源"],
+    result.clean.map(r=>[r.orderId,r.customer,r.product,r.qty,r.amount,r.date,r.status,r.sourceFile+" 第"+r.sourceRow+"行"]));
+  const bad=[...result.anomalies,...result.duplicates];
+  renderTable(document.getElementById("anomalyTable"),
+    ["订单号","客户","产品","数量","金额","日期","原因","来源"],
+    bad.map(r=>[r.orderId,r.customer,r.product,r.qty==null?r.qtyRaw:r.qty,r.amount==null?r.amountRaw:r.amount,r.date||r.dateRaw,r.reason,r.sourceFile+" 第"+r.sourceRow+"行"]));
+  resultCard.classList.remove("hidden");
+  resultCard.scrollIntoView({behavior:"smooth",block:"start"});
+}
+
+document.getElementById("pickBtn").addEventListener("click",()=>fileInput.click());
+fileInput.addEventListener("change",()=>{
+  showError("");
+  selectedFiles=[...fileInput.files];
+  if(selectedFiles.length>5){
+    showError("原型最多选 5 个文件，你选了 "+selectedFiles.length+" 个，请减少后再试。");
+    selectedFiles=[];
+    fileList.innerHTML="";
+    runBtn.classList.add("hidden");
+    return;
+  }
+  fileList.innerHTML=selectedFiles.map(f=>"<li>"+esc(f.name)+"</li>").join("");
+  runBtn.classList.toggle("hidden",!selectedFiles.length);
+});
+runBtn.addEventListener("click",async()=>{
+  showError("");
+  runBtn.disabled=true;
+  runBtn.textContent="正在本机处理…";
+  try{
+    const sources=[];
+    let totalRows=0;
+    for(const file of selectedFiles){
+      if(!/\.xlsx$/i.test(file.name)) throw new Error(file.name+" 不是 .xlsx 文件。旧版 .xls 请先另存为 .xlsx。");
+      const rows=await parseXlsx(await file.arrayBuffer(),file.name);
+      totalRows+=Math.max(0,rows.length-1);
+      if(totalRows>5000) throw new Error("原型合计最多 5000 行，这批文件已经超过。行数更多请走人工处理。");
+      sources.push({name:file.name,rows});
+    }
+    renderResult(cleanSources(sources));
+  }catch(err){
+    showError(err&&err.message?err.message:String(err));
+  }finally{
+    runBtn.disabled=false;
+    runBtn.textContent="开始合并去重";
+  }
+});
+document.getElementById("sampleBtn").addEventListener("click",()=>{
+  showError("");
+  try{renderResult(cleanSources(SAMPLE_SOURCES));}
+  catch(err){showError(err&&err.message?err.message:String(err));}
+});
+document.getElementById("downloadBtn").addEventListener("click",()=>{
+  if(!lastResult) return;
+  const bytes=buildWorkbook(lastResult);
+  const blob=new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;
+  a.download="订单表合并去重结果.xlsx";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+});
+})();
+</script>
+</body>
+</html>

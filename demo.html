@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>清洗前后对比｜虚拟订单样例</title>
+<style>
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:#f6f7f9;color:#1a1a1a;line-height:1.6}
+.wrap{max-width:760px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:24px}h2{font-size:18px;margin:26px 0 10px}
+.card{background:#fff;border-radius:12px;padding:16px;margin:14px 0;box-shadow:0 1px 4px rgba(0,0,0,.06);overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}td,th{border-bottom:1px solid #eee;padding:7px 8px;text-align:left}
+.bad{color:#d4380d}.good{color:#389e0d}.note{color:#888;font-size:13px}
+.btn{display:inline-block;background:#1677ff;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;margin:6px 8px 6px 0}
+.btn2{background:#fff;color:#1677ff;border:1px solid #1677ff}
+.num{font-size:22px;font-weight:700;color:#1677ff}
+</style></head><body><div class="wrap">
+<h1>清洗前后对比</h1>
+<p class="note">虚拟订单样例：3 张表 21 行 → 清洗后 18 行，异常 5 条全部可追溯。不是真实客户数据。</p>
+
+<h2>清洗前：3 张表，各写各的</h2>
+<div class="card"><table>
+<tr><th>来源</th><th>订单号</th><th>金额</th><th>日期</th><th>状态</th></tr>
+<tr><td>店铺A</td><td>A1001</td><td class="bad">¥1,299.00</td><td class="bad">2026/12/1</td><td>已付款</td></tr>
+<tr><td>店铺B</td><td>B2001</td><td class="bad">1299元</td><td class="bad">12月1日</td><td class="bad">paid</td></tr>
+<tr><td>店铺C</td><td>C3001</td><td class="bad">￥1299</td><td class="bad">20261201</td><td class="bad">完成</td></tr>
+<tr><td>店铺A</td><td>A1001</td><td>¥1,299.00</td><td>2026/12/1</td><td class="bad">重复行</td></tr>
+<tr><td>店铺B</td><td>B2002</td><td class="bad">（空）</td><td>12月2日</td><td>待发货</td></tr>
+</table></div>
+
+<h2>清洗后：一张明细表</h2>
+<div class="card"><table>
+<tr><th>来源</th><th>订单号</th><th>金额（元）</th><th>日期</th><th>状态</th></tr>
+<tr><td>店铺A</td><td>A1001</td><td class="good">1299.00</td><td class="good">2026-12-01</td><td class="good">已付款</td></tr>
+<tr><td>店铺B</td><td>B2001</td><td class="good">1299.00</td><td class="good">2026-12-01</td><td class="good">已付款</td></tr>
+<tr><td>店铺C</td><td>C3001</td><td class="good">1299.00</td><td class="good">2026-12-01</td><td class="good">已完成</td></tr>
+</table><p class="note">金额去符号去逗号、日期统一、状态词统一，重复行剔除并记入异常表。</p></div>
+
+<h2>汇总看板（样例）</h2>
+<div class="card"><table>
+<tr><th>来源</th><th>订单数</th><th>金额合计</th></tr>
+<tr><td>店铺A</td><td>6</td><td>7,842.50 元</td></tr>
+<tr><td>店铺B</td><td>6</td><td>6,915.00 元</td></tr>
+<tr><td>店铺C</td><td>6</td><td>8,120.75 元</td></tr>
+<tr><td><b>合计</b></td><td><b>18</b></td><td><b>22,878.25 元</b></td></tr>
+</table></div>
+
+<h2>异常记录（样例）</h2>
+<div class="card"><table>
+<tr><th>问题</th><th>来源文件</th><th>行号</th><th>处理</th></tr>
+<tr><td>重复订单 A1001</td><td>店铺A订单表</td><td>第 8 行</td><td>剔除，保留首行</td></tr>
+<tr><td>金额缺失 B2002</td><td>店铺B订单表</td><td>第 3 行</td><td>单独列出，待确认</td></tr>
+<tr><td>空行</td><td>店铺C订单表</td><td>第 11 行</td><td>剔除</td></tr>
+</table><p class="note">每条异常都标明来源和行号，你能回原表核对，不会悄悄丢数据。</p></div>
+
+<a class="btn" href="price.html">看价格和流程</a>
+<a class="btn btn2" href="index.html">回首页</a>
+</div></body></html>
